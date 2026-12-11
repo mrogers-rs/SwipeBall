@@ -12,46 +12,139 @@ function canvas(w, h) {
 }
 
 // ---------- Football ----------
-function ballTexture() {
-  const [c, g] = canvas(512, 256);
-  const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#5a2a10'); gr.addColorStop(0.5, '#8a4520'); gr.addColorStop(1, '#5a2a10');
-  g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,200,150,0.06)';
-    g.beginPath(); g.arc(Math.random() * 512, Math.random() * 256, 1 + Math.random() * 1.3, 0, Math.PI * 2); g.fill();
+// Regulation proportions: 11 in long, about 7 in across (length / width ~ 1.6),
+// built as a lathe of an ogive profile with four leather panels and raised laces.
+const BALL_A = 0.19;   // half-length (yd), slightly oversized for visibility
+const BALL_RM = 0.118; // max radius (yd)
+
+function ballProfile(y) {
+  const a = BALL_A, R = BALL_RM;
+  const rho = (a * a + R * R) / (2 * R);
+  return Math.max(0, Math.sqrt(Math.max(0, rho * rho - y * y)) - (rho - R));
+}
+
+function ballMaps() {
+  const W = 1024, H = 512;
+  const [c, g] = canvas(W, H);
+  const [bc, bg] = canvas(W, H);
+  // Leather base, darker and more worn toward the tips.
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, '#3e1c0b'); gr.addColorStop(0.18, '#6a3115'); gr.addColorStop(0.5, '#7d3b19');
+  gr.addColorStop(0.82, '#6a3115'); gr.addColorStop(1, '#3e1c0b');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  bg.fillStyle = '#808080'; bg.fillRect(0, 0, W, H);
+  // Panels bulge slightly toward their centers.
+  for (let p = 0; p < 4; p++) {
+    const x0 = (p * W) / 4;
+    const pg = bg.createLinearGradient(x0, 0, x0 + W / 4, 0);
+    pg.addColorStop(0, 'rgba(0,0,0,0.25)'); pg.addColorStop(0.5, 'rgba(255,255,255,0.12)'); pg.addColorStop(1, 'rgba(0,0,0,0.25)');
+    bg.fillStyle = pg; bg.fillRect(x0, 0, W / 4, H);
   }
-  // Panel seams.
-  g.strokeStyle = 'rgba(30,10,0,0.8)'; g.lineWidth = 2.5;
-  for (const u of [0, 128, 256, 384]) { g.beginPath(); g.moveTo(u + 1, 0); g.lineTo(u + 1, 256); g.stroke(); }
-  // Laces on one seam (u = 128) between the tips.
-  g.fillStyle = '#f4f1ea';
-  g.fillRect(122, 70, 12, 116);
-  for (let y = 76; y < 182; y += 13) g.fillRect(108, y, 40, 6);
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  for (let y = 76; y < 182; y += 13) g.fillRect(108, y + 5, 40, 1);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+  // Pebble grain: thousands of small raised bumps.
+  for (let i = 0; i < 60000; i++) {
+    const x = Math.random() * W, y = Math.random() * H, r = 0.8 + Math.random() * 1.4;
+    bg.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.3})`;
+    bg.beginPath(); bg.arc(x, y, r, 0, Math.PI * 2); bg.fill();
+    if (i % 3 === 0) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.10)' : 'rgba(255,190,140,0.06)';
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+  }
+  // Scuffs.
+  for (let i = 0; i < 40; i++) {
+    g.strokeStyle = `rgba(255,220,180,${0.04 + Math.random() * 0.05})`; g.lineWidth = 1 + Math.random() * 2;
+    const x = Math.random() * W, y = Math.random() * H;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 20); g.stroke();
+  }
+  // Seams: grooves between panels, with stitch rows on either side.
+  for (let p = 0; p <= 4; p++) {
+    const x = (p * W) / 4;
+    g.fillStyle = '#1e0c03'; g.fillRect(x - 3, 0, 6, H);
+    bg.fillStyle = '#101010'; bg.fillRect(x - 4, 0, 8, H);
+    for (const off of [-9, 9]) {
+      for (let y = 0; y < H; y += 9) {
+        g.fillStyle = 'rgba(25,10,2,0.75)'; g.fillRect(x + off - 1, y, 2, 5);
+        bg.fillStyle = '#3a3a3a'; bg.fillRect(x + off - 1, y, 2, 5);
+      }
+    }
+  }
+  // Lace holes along the lace seam (u = 0.5).
+  for (let i = 0; i < 8; i++) {
+    const y = H * (0.31 + i * 0.054);
+    for (const off of [-22, 22]) {
+      g.fillStyle = '#140802'; g.beginPath(); g.arc(W / 2 + off, y, 4, 0, Math.PI * 2); g.fill();
+      bg.fillStyle = '#000'; bg.beginPath(); bg.arc(W / 2 + off, y, 4, 0, Math.PI * 2); bg.fill();
+    }
+  }
+  // Stamped logo on the panel opposite the laces.
+  g.save(); g.translate(W * 0.125, H / 2); g.rotate(-Math.PI / 2);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'italic 900 46px "Arial Black", Impact, sans-serif';
+  g.fillStyle = 'rgba(212,170,90,0.78)'; g.fillText('SWIPEBALL', 0, -6);
+  g.font = '700 17px "Arial Black", Impact, sans-serif';
+  g.fillStyle = 'rgba(212,170,90,0.6)'; g.fillText('OFFICIAL GAME BALL', 0, 30);
+  g.restore();
+  bg.save(); bg.translate(W * 0.125, H / 2); bg.rotate(-Math.PI / 2);
+  bg.textAlign = 'center'; bg.textBaseline = 'middle'; bg.font = 'italic 900 46px "Arial Black", Impact, sans-serif';
+  bg.fillStyle = 'rgba(0,0,0,0.5)'; bg.fillText('SWIPEBALL', 0, -6);
+  bg.restore();
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  const bump = new THREE.CanvasTexture(bc); bump.anisotropy = 8;
+  return { map, bump };
 }
 
 export function createBall() {
-  const geo = new THREE.SphereGeometry(1, 40, 28);
-  // Make the tips pointier than an ellipsoid.
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    const k = Math.pow(1 - Math.abs(y), 0.75) / Math.max(1e-4, Math.sqrt(1 - y * y));
-    const s = Math.min(1.25, Math.max(0, k));
-    p.setX(i, p.getX(i) * (Math.abs(y) < 0.999 ? s : 0));
-    p.setZ(i, p.getZ(i) * (Math.abs(y) < 0.999 ? s : 0));
+  // Lathe profile from tip to tip, slightly blunted at the ends.
+  const pts = [];
+  const N = 72;
+  pts.push(new THREE.Vector2(0, -BALL_A * 0.995));
+  for (let i = 1; i < N; i++) {
+    const y = -BALL_A + (2 * BALL_A * i) / N;
+    const r = Math.max(0.006, ballProfile(y * 0.975));
+    pts.push(new THREE.Vector2(r, y));
   }
+  pts.push(new THREE.Vector2(0, BALL_A * 0.995));
+  const geo = new THREE.LatheGeometry(pts, 96);
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.62, metalness: 0.02 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.scale.set(0.115, 0.19, 0.115);
-  mesh.castShadow = true;
+  const { map, bump } = ballMaps();
+  const mat = new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 1.4, roughness: 0.68, metalness: 0.0 });
+  const body = new THREE.Mesh(geo, mat);
+  body.castShadow = true;
+
+  const ballGroup = new THREE.Group();
+  ballGroup.add(body);
+
+  // Laces on the -z seam (lathe u = 0.5).
+  const laceMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, emissive: 0x2a2a2a });
+  const surf = (y, lift) => new THREE.Vector3(0, y, -(ballProfile(y * 0.975) + lift));
+  const normalAt = (y) => {
+    const d = (ballProfile((y + 0.001) * 0.975) - ballProfile((y - 0.001) * 0.975)) / 0.002;
+    return new THREE.Vector3(0, -d, -1).normalize();
+  };
+  const y0 = -0.068, y1 = 0.088;
+  // Seam lace running under the cross laces.
+  const curve = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => surf(y0 - 0.012 + ((y1 - y0 + 0.024) * i) / 8, 0.002)));
+  const seamLace = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.0042, 6, false), laceMat);
+  ballGroup.add(seamLace);
+  const crossGeo = new THREE.CapsuleGeometry(0.0055, 0.034, 3, 8);
+  crossGeo.rotateZ(Math.PI / 2);
+  // Bend each cross lace to follow the ball's curvature.
+  const cp = crossGeo.attributes.position;
+  for (let i = 0; i < cp.count; i++) { const x = cp.getX(i); cp.setZ(i, cp.getZ(i) - (x * x) * 3.2); }
+  crossGeo.computeVertexNormals();
+  for (let i = 0; i < 8; i++) {
+    const y = y0 + ((y1 - y0) * i) / 7;
+    const lace = new THREE.Mesh(crossGeo, laceMat);
+    const p = surf(y, 0.0045);
+    lace.position.copy(p);
+    lace.lookAt(p.clone().add(normalAt(y)));
+    lace.castShadow = true;
+    ballGroup.add(lace);
+  }
+  // Turn the laces toward the kicker's camera.
+  ballGroup.rotation.y = Math.PI;
   const holder = new THREE.Group();
-  holder.add(mesh);
+  holder.add(ballGroup);
   return holder;
 }
 

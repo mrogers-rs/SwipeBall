@@ -6,6 +6,7 @@ import {
 } from './entities.js';
 import { buildLevel, groupInfo, challengeMult, KICKS_PER_GROUP, GROUPS } from './levels.js';
 import * as SFX from './audio.js';
+import { createReferee, poseRef } from './referee.js';
 
 // ---------------------------------------------------------------- constants
 const G = 10.7;            // gravity, yd/s^2
@@ -53,22 +54,13 @@ for (let i = 0; i < 4; i++) { const d = createDrone(); d.group.visible = false; 
 const offense = [], defense = [];
 for (let i = 0; i < 7; i++) { const p = createPlayer(0xf2f2f2, 0xd8b24a, 0x13245e, [62, 75, 64, 55, 66, 71, 88][i]); scene.add(p.group); offense.push(p); }
 for (let i = 0; i < 9; i++) { const p = createPlayer(0xb3141f, 0xf2f2f2, 0xb3141f, null); scene.add(p.group); defense.push(p); }
-const refs = [createPlayer(0xf4f4f4, 0x111111, 0xf4f4f4, null), createPlayer(0xf4f4f4, 0x111111, 0xf4f4f4, null)];
+const refs = [createReferee({ skin: 0xc68d63, cap: 0xffffff, number: 51 }), createReferee({ skin: 0x8a5a3c, cap: 0x111111, number: 23 })];
 refs.forEach((r, i) => {
-  // Striped shirt.
-  r.body.children[0].material = new THREE.MeshStandardMaterial({ map: stripeTex(), roughness: 0.8 });
   r.group.position.set(i ? 6 : -6, 0, -1.5);
+  r.group.rotation.y = i ? -0.25 : 0.25;
   scene.add(r.group);
-  posePlayer(r, 'block', 0);
-  r.body.rotation.x = 0; r.body.position.y = 0;
-  r.armL.rotation.x = r.armR.rotation.x = 0;
+  poseRef(r, 'idle', 0);
 });
-function stripeTex() {
-  const c = document.createElement('canvas'); c.width = 32; c.height = 32;
-  const g = c.getContext('2d');
-  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#111' : '#f4f4f4'; g.fillRect(i * 4, 0, 4, 32); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 
 // ---------------------------------------------------------------- state
 const S = {
@@ -278,12 +270,6 @@ function setupLevel(rebuild = true) {
     S.rush = null;
     hide('rushBox');
   }
-  refs.forEach((r) => {
-    posePlayer(r, 'block', 0);
-    r.body.rotation.x = 0; r.body.position.y = 0;
-    r.armL.rotation.x = r.armR.rotation.x = 0; r.armL.rotation.z = r.armR.rotation.z = 0;
-    r.legL.rotation.x = r.legR.rotation.x = 0;
-  });
 
   renderLevelHud();
   $('hint').classList.remove('hidden');
@@ -1017,13 +1003,6 @@ function frame(now) {
       const wait = S.resolved && S.resolved.penalty ? 1.8 : 2.8;
       if (S.resolveT > wait) advance();
       // Refs signal.
-      refs.forEach((r) => {
-        if (S.resolved && S.resolved.good) posePlayer(r, 'celebrate', S.t);
-        else if (S.resolved && !S.resolved.penalty) {
-          r.armL.rotation.x = r.armR.rotation.x = 0;
-          r.armL.rotation.z = -Math.PI / 2 + Math.sin(S.t * 10) * 0.5; r.armR.rotation.z = Math.PI / 2 - Math.sin(S.t * 10) * 0.5;
-        }
-      });
       if (S.resolved && S.resolved.good && S.L.rush) offense.forEach((p) => posePlayer(p, 'celebrate', S.t + p.t));
     }
     if (S.mode === 'aim' || S.mode === 'flight' || S.mode === 'result') {
@@ -1031,12 +1010,17 @@ function frame(now) {
     }
   }
   if (S.L) updateDrones(dt);
+  {
+    const R = S.mode === 'result' ? S.resolved : null;
+    const sig = R && !R.penalty ? (R.good ? 'good' : 'nogood') : 'idle';
+    refs.forEach((r) => poseRef(r, sig, performance.now() / 1000, S.resolveT || 0));
+  }
   posts.update(performance.now() / 1000, S.L ? S.windNow : new THREE.Vector3(1.5, 0, 0));
   if (S.L && S.mode !== 'menu') renderWindHud();
   fx.update(dt);
   trail.update(camera.position);
   W.update(dt, camera.position);
-  updateCamera(dt || 0.016);
+  if (!S.debugCam) updateCamera(dt || 0.016);
   renderer.toneMappingExposure = W.exposure || 1;
   renderer.render(scene, camera);
   drawSwipe();
