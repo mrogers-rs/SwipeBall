@@ -360,21 +360,22 @@ canvas.addEventListener('pointerdown', (e) => {
   if (S.mode === 'result' && S.resolveT > 0.8) { advance(); return; }
   if (S.mode !== 'aim' || S.kicked) return;
   swipe.active = true;
-  swipe.pts = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+  swipe.pts = [{ x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() }];
   canvas.setPointerCapture?.(e.pointerId);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!swipe.active) return;
-  const ev = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  let ev = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+  if (!ev || !ev.length) ev = [e];
   for (const c of ev) {
-    const p = { x: c.clientX, y: c.clientY, t: performance.now() };
-    swipe.pts.push(p); swipe.trailPts.push({ ...p });
+    const p = { x: c.clientX, y: c.clientY, t: c.timeStamp || e.timeStamp || performance.now() };
+    swipe.pts.push(p); swipe.trailPts.push({ x: p.x, y: p.y, t: performance.now() });
   }
 });
 const endSwipe = (e) => {
   if (!swipe.active) return;
   swipe.active = false;
-  swipe.pts.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+  swipe.pts.push({ x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() });
   tryKick(swipe.pts);
 };
 canvas.addEventListener('pointerup', endSwipe);
@@ -1049,4 +1050,4 @@ requestAnimationFrame(frame);
 setTimeout(() => $('loading').classList.add('done'), 150);
 
 // Test hook for automated play-throughs.
-window.__swipeball = { S, tryKick, startGame, setupLevel, buildLevel, camera };
+window.__swipeball = { S, tryKick, startGame, setupLevel, buildLevel, camera, swipe };
