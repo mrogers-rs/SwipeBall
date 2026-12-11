@@ -35,7 +35,7 @@ export async function onRequestPost({ request, env }) {
   if (!name) return json({ error: 'name required' }, 400);
   if (!Number.isFinite(score) || score <= 0 || score > MAX_SCORE) return json({ error: 'invalid score' }, 400);
   // Plausibility: a single field goal is worth at most a few thousand points.
-  if (made <= 0 || score > made * 6000 + 20000 || stage < 0 || stage > 1000 || longest > 80) {
+  if (made <= 0 || score > made * 12000 + 20000 || stage < 0 || stage > 1000 || longest > 100) {
     return json({ error: 'score rejected' }, 400);
   }
 

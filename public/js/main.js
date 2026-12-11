@@ -4,7 +4,7 @@ import {
   createBall, createTee, createPosts, createDrone, createRing, Particles, Trail,
   CROSSBAR_Y, UPRIGHT_TOP, HALF_WIDTH, BALL_R,
 } from './entities.js';
-import { buildLevel, groupInfo, challengeMult, KICKS_PER_GROUP, GROUPS } from './levels.js';
+import { buildLevel, groupInfo, challengeMult, KICKS_PER_GROUP, GROUPS, ZONE_H, ZONE_V } from './levels.js';
 import * as SFX from './audio.js';
 import { createReferee, poseRef } from './referee.js';
 import { createPlayer, posePlayer } from './players.js';
@@ -51,6 +51,16 @@ ring.group.visible = false;
 
 const drones = [];
 for (let i = 0; i < 4; i++) { const d = createDrone(); d.group.visible = false; scene.add(d.group); drones.push(d); }
+// Hunter drones for Drone Attack: red, glowing, they chase the ball.
+const hunters = [];
+for (let i = 0; i < 3; i++) {
+  const d = createDrone();
+  d.halo.material.color.setHex(0xff2020); d.halo.material.opacity = 0.9; d.halo.scale.set(2.6, 2.6, 1);
+  d.group.traverse((o) => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x1b1f2a) { o.material = o.material.clone(); o.material.color.setHex(0x5a0a0a); o.material.emissive = new THREE.Color(0x400000); } });
+  d.group.visible = false; scene.add(d.group);
+  d.rel = new THREE.Vector3(); d.alive = false; d.spawnAt = 0; d.state = 'idle';
+  hunters.push(d);
+}
 
 const offense = [], defense = [];
 for (let i = 0; i < 7; i++) { const p = createPlayer(0xf2f2f2, 0xd8b24a, 0x13245e, [62, 75, 64, 55, 66, 71, 88][i]); scene.add(p.group); offense.push(p); }
@@ -66,6 +76,8 @@ refs.forEach((r, i) => {
 // ---------------------------------------------------------------- state
 const S = {
   mode: 'menu',          // menu | intro | aim | flight | result | over | paused
+  // Per-level physics (ball size, gravity, drag, wind sensitivity).
+  br: BALL_R, by: BALL_Y, g: G, drag: DRAG, wm: 1, bs: 1,
   gi: 0, li: 0, lives: START_LIVES, score: 0, streak: 0, bestStreak: 0, made: 0, attempts: 0, longest: 0,
   L: null, t: 0, ot: 0,
   // kick
@@ -107,11 +119,11 @@ function windAt(t) {
 
 // Height of the ball when it reaches the goal plane, for a straight kick (no wind/spin).
 function heightAtPosts(v0, dist) {
-  let vy = v0 * Math.sin(ELEV), vz = v0 * Math.cos(ELEV), y = BALL_Y, z = 0;
+  let vy = v0 * Math.sin(ELEV), vz = v0 * Math.cos(ELEV), y = S.by, z = 0;
   const dt = 1 / 240;
   for (let t = 0; t < 8; t += dt) {
     const s = Math.hypot(vy, vz);
-    vy -= (G + DRAG * s * vy) * dt; vz -= DRAG * s * vz * dt;
+    vy -= (S.g + S.drag * s * vy) * dt; vz -= S.drag * s * vz * dt;
     y += vy * dt; z += vz * dt;
     if (z >= dist) return y;
     if (y < 0) return -1;
@@ -157,6 +169,11 @@ function renderLevelHud() {
   if (L.weather.rain) tags.push(['RAIN', 'cool']);
   if (L.weather.snow) tags.push(['SNOW', 'cool']);
   if (L.ring) tags.push(['BONUS RING', 'gold']);
+  if (L.zoneH || L.zoneV) tags.push([`TARGET: ${[L.zoneV && ZONE_V[L.zoneV], L.zoneH && ZONE_H[L.zoneH]].filter(Boolean).join('-')}`, 'gold']);
+  if (L.ballSize) tags.push([L.ballSize === 'tiny' ? 'TINY BALL' : 'GIANT BALL', 'cool']);
+  if (L.attack) tags.push([`${L.attack.count} HUNTER${L.attack.count > 1 ? 'S' : ''}`, 'hot']);
+  if (L.gravity < 1) tags.push(['LOW GRAVITY', 'cool']);
+  if (L.blackout) tags.push(['BLACKOUT', 'hot']);
   $('hudTags').innerHTML = tags.map(([t, c]) => `<span class="tag ${c}">${t}</span>`).join('');
   $('windGust').classList.toggle('hidden', !L.gust);
 }
@@ -217,13 +234,25 @@ function setupLevel(rebuild = true) {
   W.setWeather(L.weather);
   posts.setWidth(HALF_WIDTH * L.narrow);
   posts.rail.visible = !!L.posts;
+  posts.setZone(L.zoneH, L.zoneV);
+  // Ball size and gravity.
+  S.bs = L.ballSize === 'tiny' ? 0.55 : L.ballSize === 'giant' ? 2.1 : 1;
+  S.br = BALL_R * S.bs;
+  S.by = 0.12 + 0.19 * S.bs;
+  S.drag = DRAG * (L.ballSize === 'giant' ? 1.45 : L.ballSize === 'tiny' ? 0.85 : 1);
+  S.wm = L.ballSize === 'tiny' ? 1.9 : L.ballSize === 'giant' ? 1.3 : 1;
+  S.g = G * (L.gravity || 1);
+  ball.scale.setScalar(S.bs);
+  hunters.forEach((h) => { h.group.visible = false; h.alive = false; h.state = 'idle'; });
+  S.slowmo = false; S.kills = 0;
+  S.lightsOn = 1;
   // Laser height from the power window.
   if (L.laser) {
     // The gap between crossbar and laser shrinks from about 7 to 4 yards.
     posts.setLaser(clamp(CROSSBAR_Y + L.laser.window * 1.1, CROSSBAR_Y + 3.5, UPRIGHT_TOP - 1.5));
   } else posts.setLaser(null);
 
-  S.ballPos.set(L.hashX, BALL_Y, L.dist);
+  S.ballPos.set(L.hashX, S.by, L.dist);
   S.ballVel.set(0, 0, 0);
   ball.position.copy(S.ballPos);
   ball.quaternion.setFromEuler(new THREE.Euler(-0.22, 0, 0));
@@ -263,7 +292,7 @@ function setupLevel(rebuild = true) {
   if (L.rush) {
     const snapDelay = 0.9 + Math.random() * 1.6;
     S.rush = { phase: 'set', snapAt: snapDelay, snapT: 0, window: L.rush.window, blockedT: 0 };
-    ball.position.set(L.hashX, BALL_Y, los + 0.3);
+    ball.position.set(L.hashX, S.by, los + 0.3);
     show('rushBox');
     $('rushLabel').textContent = 'SET…'; $('rushLabel').className = 'rush-label';
     $('rushFill').style.transform = 'scaleX(1)';
@@ -274,7 +303,11 @@ function setupLevel(rebuild = true) {
 
   renderLevelHud();
   $('hint').classList.remove('hidden');
-  $('hint').textContent = L.rush ? 'Wait for the snap… then swipe!' : 'Swipe up through the ball';
+  $('hint').textContent = L.rush ? 'Wait for the snap… then swipe!'
+    : (L.zoneH || L.zoneV) ? `Hit the ${[L.zoneV && ZONE_V[L.zoneV], L.zoneH && ZONE_H[L.zoneH]].filter(Boolean).join('-')} zone`
+    : L.attack ? 'Kick, then TAP the hunter drones!'
+    : L.blackout ? 'Memorize the uprights before the lights go out'
+    : 'Swipe up through the ball';
   const info = groupInfo(S.gi);
   W.drawJumbo([`${L.dist} YARDS`, S.gi < GROUPS.length ? `GROUP ${S.gi + 1} · KICK ${S.li + 1}` : 'OVERTIME', info.name]);
   SFX.setCrowd(0.2);
@@ -345,6 +378,7 @@ const swipe = { active: false, pts: [], trailPts: [] };
 canvas.addEventListener('pointerdown', (e) => {
   SFX.unlock();
   if (S.mode === 'result' && S.resolveT > 0.8) { advance(); return; }
+  if ((S.mode === 'flight' || S.mode === 'result') && tapHunter(e.clientX, e.clientY)) return;
   if (S.mode !== 'aim' || S.kicked) return;
   swipe.active = true;
   swipe.pts = [{ x: e.clientX, y: e.clientY, t: e.timeStamp || performance.now() }];
@@ -413,7 +447,7 @@ function tryKick(pts) {
   const stepPx = window.innerHeight * 0.18;
   const sx = bp.x + (sw.dirX * stepPx * 2) / window.innerWidth, sy = bp.y - (sw.dirY * stepPx * 2) / window.innerHeight;
   ray.setFromCamera(new THREE.Vector2(sx, sy), camera);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BALL_Y);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -S.by);
   const hit = new THREE.Vector3();
   let yaw;
   if (ray.ray.intersectPlane(plane, hit) && hit.z < S.ballPos.z - 0.5) {
@@ -424,7 +458,17 @@ function tryKick(pts) {
   }
   yaw = clamp(yaw, -1.0, 1.0);
   yaw += sw.bow * 0.1;
-  const v0 = clamp(V_MIN + (sw.speed - 0.5) * 7.2, V_MIN, V_MAX);
+  let v0 = clamp(V_MIN + (sw.speed - 0.5) * 7.2, V_MIN, V_MAX);
+  // Power assist for height-precision levels: power is compressed around the
+  // speed that crosses mid-height, so slow / medium / fast swipes map to
+  // bottom / middle / top instead of needing pinpoint swipe speed.
+  if (L.zoneV || L.laser) {
+    const d = Math.hypot(L.dist, L.hashX);
+    const yRef = L.laser ? (CROSSBAR_Y + posts.laserY) / 2 : (CROSSBAR_Y + UPRIGHT_TOP) / 2;
+    let vRef = V_MIN;
+    while (vRef < V_MAX && heightAtPosts(vRef, d) < yRef) vRef += 0.25;
+    v0 = clamp(vRef + (v0 - 26) * 0.33, V_MIN, V_MAX); // a medium (~3 screen-heights/s) swipe hits mid-height
+  }
   const power = (v0 - V_MIN) / (V_MAX - V_MIN);
   const elev = ELEV + (power - 0.5) * 0.06;
   S.v0 = v0;
@@ -445,6 +489,15 @@ function tryKick(pts) {
   tee.visible = true;
   fx.emit(S.ballPos, 14, { speed: 3, up: 1, color: [0.5, 0.8, 0.4], life: 0.6, grav: 8 });
   if (S.rush) { S.rush.phase = 'kicked'; hide('rushBox'); }
+  if (L.attack) {
+    for (let i = 0; i < L.attack.count; i++) {
+      const h = hunters[i];
+      h.spawnAt = S.t + 0.25 + i * 0.5; h.state = 'pending'; h.alive = false;
+    }
+    S.slowmo = true;
+    $('hint').textContent = 'TAP THE DRONES!';
+    $('hint').classList.remove('hidden');
+  }
 }
 
 function falseStart() {
@@ -465,11 +518,11 @@ function stepBall(dt) {
   const p = S.ballPos, v = S.ballVel;
   S.prevPos.copy(p);
   const w = windAt(S.t);
-  const rx = v.x - w.x, ry = v.y, rz = v.z - w.z;
+  const rx = v.x - w.x * S.wm, ry = v.y, rz = v.z - w.z * S.wm;
   const s = Math.hypot(rx, ry, rz);
-  let ax = -DRAG * s * rx, ay = -G - DRAG * s * ry, az = -DRAG * s * rz;
+  let ax = -S.drag * s * rx, ay = -S.g - S.drag * s * ry, az = -S.drag * s * rz;
   const hs = Math.hypot(v.x, v.z);
-  if (hs > 1 && S.spinAcc && p.y > BALL_R + 0.05) {
+  if (hs > 1 && S.spinAcc && p.y > S.br + 0.05) {
     const k = S.spinAcc * (Math.hypot(v.x, v.y, v.z) / S.v0);
     ax += (-v.z / hs) * k; az += (v.x / hs) * k;
   }
@@ -482,7 +535,7 @@ function stepBall(dt) {
     for (const side of [-1, 1]) {
       const ux = px + side * hw;
       const dx = p.x - ux, dz = p.z;
-      const d = Math.hypot(dx, dz), R = 0.06 + BALL_R;
+      const d = Math.hypot(dx, dz), R = 0.06 + S.br;
       if (d < R && d > 1e-5) {
         const nx = dx / d, nz = dz / d, vn = v.x * nx + v.z * nz;
         if (vn < 0) {
@@ -495,7 +548,7 @@ function stepBall(dt) {
   }
   // Crossbar.
   if (Math.abs(p.x - px) < hw) {
-    const dy = p.y - CROSSBAR_Y, dz = p.z, d = Math.hypot(dy, dz), R = 0.085 + BALL_R;
+    const dy = p.y - CROSSBAR_Y, dz = p.z, d = Math.hypot(dy, dz), R = 0.085 + S.br;
     if (d < R && d > 1e-5) {
       const ny = dy / d, nz = dz / d, vn = v.y * ny + v.z * nz;
       if (vn < 0) {
@@ -513,10 +566,20 @@ function stepBall(dt) {
     const rel = cx - px;
     if (!S.resolved) {
       if (cy > CROSSBAR_Y && Math.abs(rel) < hw) {
-        if (posts.laserY != null && cy > posts.laserY - BALL_R) {
+        if (posts.laserY != null && cy > posts.laserY - S.br) {
           zap(new THREE.Vector3(cx, cy, 0));
         } else {
-          resolve({ good: true, perfect: Math.abs(rel) < 0.55 && !S.doink, rel, y: cy });
+          const zh = rel < -hw / 3 ? 'L' : rel > hw / 3 ? 'R' : 'C';
+          const band = (UPRIGHT_TOP - CROSSBAR_Y) / 3;
+          const zv = cy < CROSSBAR_Y + band ? 'B' : cy < CROSSBAR_Y + 2 * band ? 'M' : 'T';
+          const L = S.L;
+          if ((L.zoneH && zh !== L.zoneH) || (L.zoneV && zv !== L.zoneV)) {
+            const want = [L.zoneV && ZONE_V[L.zoneV], L.zoneH && ZONE_H[L.zoneH]].filter(Boolean).join('-');
+            const got = [L.zoneV && ZONE_V[zv], L.zoneH && ZONE_H[zh]].filter(Boolean).join('-');
+            resolve({ good: false, why: 'WRONG ZONE', sub: `TARGET ${want} · YOU HIT ${got}` });
+          } else {
+            resolve({ good: true, perfect: Math.abs(rel) < 0.55 && !S.doink, rel, y: cy, zone: !!(L.zoneH || L.zoneV) });
+          }
         }
       } else if (Math.abs(rel) < hw) {
         resolve({ good: false, why: S.doink ? 'NO GOOD' : 'SHORT', sub: 'UNDER THE CROSSBAR' });
@@ -543,7 +606,7 @@ function stepBall(dt) {
   for (const d of drones) {
     if (!d.cfg || d.hit) continue;
     const dp = d.group.position;
-    const ex = (p.x - dp.x) / (1.05 + BALL_R), ey = (p.y - dp.y) / (0.45 + BALL_R), ez = (p.z - dp.z) / (1.05 + BALL_R);
+    const ex = (p.x - dp.x) / (1.05 + S.br), ey = (p.y - dp.y) / (0.45 + S.br), ez = (p.z - dp.z) / (1.05 + S.br);
     if (ex * ex + ey * ey + ez * ez < 1) {
       d.hit = true;
       tmp.subVectors(p, dp).normalize();
@@ -560,8 +623,8 @@ function stepBall(dt) {
     }
   }
   // Ground.
-  if (p.y < BALL_R) {
-    p.y = BALL_R;
+  if (p.y < S.br) {
+    p.y = S.br;
     if (v.y < 0) {
       if (!S.resolved && !S.crossed) resolve({ good: false, why: S.doink ? 'NO GOOD' : 'SHORT', sub: S.doink ? 'DOINK!' : `${Math.round(Math.max(0, p.z))} YARDS SHORT` });
       v.y = -v.y * 0.45; v.x *= 0.6; v.z *= 0.6;
@@ -601,11 +664,13 @@ function resolve(r) {
     S.bestStreak = Math.max(S.bestStreak, S.streak);
     S.made++;
     S.longest = Math.max(S.longest, L.dist);
-    let pts = (100 + Math.max(0, L.dist - 20) * 12) * challengeMult(L);
+    const distEff = L.gravity < 1 ? 20 + (L.dist - 20) * 0.55 : L.dist;
+    let pts = (100 + Math.max(0, distEff - 20) * 12) * challengeMult(L);
     if (r.perfect) pts *= 1.5;
     pts *= streakMult();
     let bonus = 0;
     if (S.ringHit) bonus += 250;
+    bonus += (S.kills || 0) * 100;
     if (S.reaction != null && S.L.rush) bonus += Math.max(0, Math.round((S.L.rush.window - S.reaction) * 150));
     pts = Math.round(pts + bonus);
     S.score += pts;
@@ -613,6 +678,8 @@ function resolve(r) {
     const big = L.dist >= 50 ? 'BOOMED IT!' : r.perfect ? 'PERFECT!' : S.doink ? 'DOINK… GOOD!' : 'IT\'S GOOD!';
     const subs = [`+${fmt(pts)}`];
     if (r.perfect) subs.push('DEAD CENTER');
+    if (r.zone) subs.push('ZONE HIT');
+    if (S.kills) subs.push(`${S.kills} DRONE${S.kills > 1 ? 'S' : ''} DOWN`);
     if (S.reaction != null && S.L.rush) subs.push(`${S.reaction.toFixed(2)}s GET-OFF`);
     callout(big, 'good', subs.join(' · '));
     flash('rgba(61,255,139,.25)');
@@ -659,12 +726,81 @@ function advance() {
   }
 }
 
+// ---------------------------------------------------------------- drone attack
+const hv3 = new THREE.Vector3();
+function hunterScreen(h) {
+  const v = h.group.position.clone().project(camera);
+  return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight, front: v.z < 1 };
+}
+function tapHunter(x, y) {
+  let best = null, bd = 1e9;
+  for (const h of hunters) {
+    if (!h.alive) continue;
+    const s = hunterScreen(h);
+    if (!s.front) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d < bd) { bd = d; best = h; }
+  }
+  if (!best || bd > Math.max(56, window.innerHeight * 0.075)) return false;
+  killHunter(best, true);
+  return true;
+}
+function killHunter(h, byTap) {
+  h.alive = false; h.state = 'dead';
+  h.group.visible = false;
+  fx.emit(h.group.position, 80, { speed: 9, colors: [[1, 0.5, 0.1], [1, 0.9, 0.4], [1, 0.2, 0.1]], life: 0.9, grav: 5 });
+  SFX.crash();
+  if (byTap) { S.kills++; popupAt(h.group.position, 'DRONE DOWN +100', '#ff7a5c'); navigator.vibrate?.(15); }
+  if (!hunters.some((k) => k.alive || k.state === 'pending')) { S.slowmo = false; $('hint').classList.add('hidden'); }
+}
+function updateHunters(dt) {
+  const L = S.L;
+  for (const h of hunters) {
+    if (h.state === 'pending' && S.t >= h.spawnAt) {
+      if (S.resolved || !S.kicked) { h.state = 'idle'; continue; }
+      // Appear 6-10 yards ahead of the ball and off to one side, inside the chase camera's view.
+      const side = Math.random() < 0.5 ? -1 : 1;
+      h.rel.set(side * (2.5 + Math.random() * 2.5), 1.5 + Math.random() * 2.5, -(5 + Math.random() * 4));
+      h.state = 'live'; h.alive = true; h.group.visible = true;
+      h.group.position.copy(S.ballPos).add(h.rel);
+      fx.emit(h.group.position, 25, { speed: 4, color: [1, 0.25, 0.2], life: 0.5, grav: 0 });
+      SFX.zap();
+    }
+    if (!h.alive) continue;
+    if (S.resolved) {
+      // Ball is done: hunters fly off.
+      h.rel.y += dt * 6; h.rel.multiplyScalar(1 + dt * 1.5);
+    } else {
+      const d = h.rel.length();
+      hv3.copy(h.rel).normalize().multiplyScalar(-L.attack.speed * dt);
+      h.rel.add(hv3);
+      h.rel.x += Math.sin(S.t * 7 + h.spawnAt * 10) * dt * 1.2;
+      if (d < 0.6 + S.br) {
+        // Intercepted.
+        killHunter(h, false);
+        S.ballVel.multiplyScalar(0.2); S.ballVel.y = 2; S.spinAcc = 0;
+        S.camShake = 1;
+        fx.emit(S.ballPos, 60, { speed: 7, colors: [[1, 0.6, 0.2], [0.4, 0.4, 0.4]], life: 1, grav: 4 });
+        resolve({ good: false, why: 'INTERCEPTED!', sub: 'A HUNTER DRONE GOT THE BALL' });
+        hunters.forEach((k) => { if (k.state === 'pending') k.state = 'idle'; });
+        S.slowmo = false;
+      }
+    }
+    h.group.position.copy(S.ballPos).add(h.rel);
+    h.group.lookAt(S.ballPos);
+    h.rotors.forEach((r, i) => { r.rotation.y += (i % 2 ? 1 : -1) * 70 * dt; });
+    h.ledR.visible = Math.sin(S.t * 20) > 0;
+    if (h.rel.length() > 60) { h.alive = false; h.group.visible = false; h.state = 'idle'; }
+  }
+  if (S.resolved && S.slowmo) S.slowmo = false;
+}
+
 // ---------------------------------------------------------------- rush
 function updateRush(dt) {
   const R = S.rush, L = S.L;
   if (!R) return;
   const los = L.dist - 7;
-  const tee = new THREE.Vector3(L.hashX, BALL_Y, L.dist);
+  const tee = new THREE.Vector3(L.hashX, S.by, L.dist);
   if (R.phase === 'set') {
     offense.forEach((p) => posePlayer(p, 'stance', S.t));
     defense.forEach((p) => posePlayer(p, 'stance', S.t));
@@ -679,7 +815,7 @@ function updateRush(dt) {
     const since = S.t - R.snapT;
     if (R.phase === 'snap') {
       const k = Math.min(1, since / 0.3);
-      ball.position.set(L.hashX, BALL_Y + Math.sin(k * Math.PI) * 0.6, lerp(los + 0.3, L.dist, k));
+      ball.position.set(L.hashX, S.by + Math.sin(k * Math.PI) * 0.6, lerp(los + 0.3, L.dist, k));
       ball.rotation.x = -k * 12;
       if (k >= 1) { R.phase = 'live'; ball.quaternion.setFromEuler(new THREE.Euler(-0.22, 0, 0)); ball.position.copy(tee); }
     }
@@ -814,6 +950,7 @@ function startGame() {
 
 function gameOver() {
   S.mode = 'over';
+  clearExtras();
   hide('hud'); hide('rushBox');
   ball.visible = false; tee.visible = false;
   drones.forEach((d) => { d.group.visible = false; d.cfg = null; });
@@ -843,8 +980,16 @@ function updateMenuBest() {
   $('menuBest').textContent = best > 0 ? `PERSONAL BEST · ${fmt(best)}` : '';
 }
 
+function clearExtras() {
+  hunters.forEach((h) => { h.group.visible = false; h.alive = false; h.state = 'idle'; });
+  posts.setZone(null, null);
+  ball.scale.setScalar(1);
+  S.slowmo = false; S.lightsOn = 1;
+}
+
 function toMenu() {
   S.mode = 'menu';
+  clearExtras();
   ['hud', 'over', 'pause', 'groupCard', 'board', 'how'].forEach(hide);
   ball.visible = false; tee.visible = false;
   drones.forEach((d) => { d.group.visible = false; d.cfg = null; });
@@ -942,6 +1087,18 @@ function drawSwipe() {
   sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   sctx.clearRect(0, 0, swipeCanvas.width, swipeCanvas.height);
   const now = performance.now();
+  // Target reticles on hunter drones.
+  for (const h of hunters) {
+    if (!h.alive) continue;
+    const s = hunterScreen(h);
+    if (!s.front) continue;
+    const r = 30 + Math.sin(now / 90) * 4;
+    sctx.strokeStyle = 'rgba(255,60,60,0.95)'; sctx.lineWidth = 3;
+    sctx.beginPath(); sctx.arc(s.x, s.y, r, 0, Math.PI * 2); sctx.stroke();
+    sctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { sctx.moveTo(s.x + dx * (r - 8), s.y + dy * (r - 8)); sctx.lineTo(s.x + dx * (r + 8), s.y + dy * (r + 8)); }
+    sctx.stroke();
+  }
   swipe.trailPts = swipe.trailPts.filter((p) => now - p.t < 380);
   const pts = swipe.trailPts;
   if (pts.length < 2) return;
@@ -979,8 +1136,11 @@ function frame(now) {
   if (S.paused) dt = 0;
   S.doinkCooldown = Math.max(0, (S.doinkCooldown || 0) - dt);
 
+  const realDt = dt;
+  if (S.slowmo && S.mode === 'flight') dt *= 0.45;
   if (S.L && ['aim', 'flight', 'result'].includes(S.mode) && dt > 0) {
     S.t += dt;
+    if (S.L.attack) updateHunters(dt);
     windAt(S.t);
     if (S.rush) updateRush(dt);
     if (S.kicked || S.blockedBall) {
@@ -996,11 +1156,11 @@ function frame(now) {
         quatTmp.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (S.sideSpin || 0) * dt);
         ball.quaternion.premultiply(quatTmp);
       }
-      if (S.ballPos.y > BALL_R + 0.05) trail.push(S.ballPos);
-      if (S.t - S.kickT > 6 && !S.resolved) resolve({ good: false, why: 'NO GOOD' });
+      if (S.ballPos.y > S.br + 0.05) trail.push(S.ballPos);
+      if (S.t - S.kickT > (S.L.gravity < 1 ? 12 : 6) && !S.resolved) resolve({ good: false, why: 'NO GOOD' });
     }
     if (S.mode === 'result') {
-      S.resolveT += dt;
+      S.resolveT += realDt;
       const wait = S.resolved && S.resolved.penalty ? 1.8 : 2.8;
       if (S.resolveT > wait) advance();
       // Refs signal.
@@ -1022,7 +1182,20 @@ function frame(now) {
   trail.update(camera.position);
   W.update(dt, camera.position);
   if (!S.debugCam) updateCamera(dt || 0.016);
-  renderer.toneMappingExposure = W.exposure || 1;
+  // Blackout: the stadium lights cycle on and off.
+  let lights = 1;
+  const B = S.L && S.L.blackout;
+  if (B && ['aim', 'flight', 'result'].includes(S.mode)) {
+    const cyc = B.on + B.off, ph = S.t % cyc;
+    const target = ph < B.on ? 1 : 0;
+    // Flicker on the way out.
+    const flick = ph > B.on - 0.35 && ph < B.on ? (Math.random() < 0.5 ? 0.25 : 1) : target;
+    S.lightsOn = lerp(S.lightsOn ?? 1, flick, 1 - Math.exp(-realDt * 25));
+    lights = 0.04 + 0.96 * S.lightsOn;
+    if (S.lastLights === 1 && target === 0) SFX.click();
+    S.lastLights = target;
+  }
+  renderer.toneMappingExposure = (W.exposure || 1) * lights;
   renderer.render(scene, camera);
   drawSwipe();
 }
@@ -1035,4 +1208,4 @@ requestAnimationFrame(frame);
 setTimeout(() => $('loading').classList.add('done'), 150);
 
 // Test hook for automated play-throughs.
-window.__swipeball = { S, tryKick, startGame, setupLevel, buildLevel, camera, swipe };
+window.__swipeball = { S, tryKick, startGame, setupLevel, buildLevel, camera, swipe, hunters };

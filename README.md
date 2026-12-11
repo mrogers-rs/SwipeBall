@@ -1,6 +1,6 @@
 # SwipeBall
 
-A pro-style 3D field goal game. Swipe up through the ball to kick: swipe speed sets the distance, and the bow of your swipe curves the ball. Nine groups of five kicks each add a new challenge (angles, a block timer, drones, sliding uprights, a laser ceiling, gusting storms, combos, legend distances), then endless Overtime. You start with 3 footballs; a miss costs one, and clearing a group earns one back.
+A pro-style 3D field goal game. Swipe up through the ball to kick: swipe speed sets the distance, and the bow of your swipe curves the ball. Sixteen groups of five kicks each add a new challenge (angles, target zones, a block timer, tiny and giant balls, drones, sliding uprights, height bands, a laser ceiling, tap-to-defend hunter drones, low gravity, gusting storms, blackouts, a 9-zone grid, combos, legend distances), then endless Overtime. You start with 3 footballs; a miss costs one, and clearing a group earns one back.
 
 Built with Three.js (vendored in `public/vendor/`) and synthesized Web Audio. No build step.
 

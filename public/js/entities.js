@@ -212,7 +212,47 @@ export function createPosts() {
   laser.visible = false;
   g.add(laser);
 
+  // Target zone: a glowing panel in the goal plane, plus faint grid lines.
+  const zoneTex = (() => {
+    const [c, gg] = canvas(128, 128);
+    const gr = gg.createRadialGradient(64, 64, 10, 64, 64, 90);
+    gr.addColorStop(0, 'rgba(61,255,139,0.18)'); gr.addColorStop(1, 'rgba(61,255,139,0.42)');
+    gg.fillStyle = gr; gg.fillRect(0, 0, 128, 128);
+    gg.strokeStyle = 'rgba(200,255,220,0.95)'; gg.lineWidth = 6; gg.strokeRect(3, 3, 122, 122);
+    return new THREE.CanvasTexture(c);
+  })();
+  const zone = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: zoneTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false }));
+  zone.visible = false;
+  const gridMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false });
+  const gridLines = [0, 1, 2, 3].map(() => new THREE.Mesh(new THREE.PlaneGeometry(1, 1), gridMat));
+  gridLines.forEach((m) => { m.visible = false; g.add(m); });
+  g.add(zone);
+
   const api = {
+    zone,
+    setZone(h, v) {
+      // h: 'L'|'C'|'R'|null, v: 'B'|'M'|'T'|null. Returns nothing; the panel follows the posts.
+      const hw = api.halfWidth, band = (UPRIGHT_TOP - CROSSBAR_Y) / 3;
+      zone.visible = !!(h || v);
+      gridLines.forEach((m) => { m.visible = false; });
+      if (!zone.visible) return;
+      const xi = { L: -1, C: 0, R: 1 }[h];
+      const yi = { B: 0, M: 1, T: 2 }[v];
+      const w = h ? (hw * 2) / 3 : hw * 2;
+      const x = h ? (xi * hw * 2) / 3 : 0;
+      const y0 = v ? CROSSBAR_Y + yi * band : CROSSBAR_Y, hgt = v ? band : UPRIGHT_TOP - CROSSBAR_Y;
+      zone.scale.set(w - 0.08, hgt - 0.08, 1);
+      zone.position.set(x, y0 + hgt / 2, 0.02);
+      let k = 0;
+      if (h) for (const s of [-1, 1]) {
+        const m = gridLines[k++]; m.visible = true;
+        m.scale.set(0.04, UPRIGHT_TOP - CROSSBAR_Y, 1); m.position.set((s * hw) / 3, (UPRIGHT_TOP + CROSSBAR_Y) / 2, 0.01);
+      }
+      if (v) for (const j of [1, 2]) {
+        const m = gridLines[k++]; m.visible = true;
+        m.scale.set(hw * 2, 0.04, 1); m.position.set(0, CROSSBAR_Y + j * band, 0.01);
+      }
+    },
     group: g, rail, laser, halfWidth: HALF_WIDTH, laserY: null, flags,
     setWidth(hw) {
       api.halfWidth = hw;
@@ -247,6 +287,7 @@ export function createPosts() {
         }
         p.needsUpdate = true;
       }
+      if (zone.visible) zone.material.opacity = 0.75 + Math.sin(t * 5) * 0.25;
       if (laser.visible) {
         fieldTex.offset.y = (fieldTex.offset.y - 0.6 / 60) % 1;
         beamGlow.material.opacity = 0.35 + Math.random() * 0.2;

@@ -391,6 +391,7 @@ export function createWorld() {
       day: { top: '#1f5fc6', mid: '#8bbcf5', bot: '#dceeff', sun: 0xffffff, sunI: 2.3, hemi: 0.95, fill: 0, fog: '#b9d4f2', glow: 0.0, stars: 0, exposure: 1.0 },
       dusk: { top: '#1a2160', mid: '#c46a7a', bot: '#ffb27a', sun: 0xffc69a, sunI: 1.7, hemi: 0.6, fill: 0.7, fog: '#d79a8f', glow: 0.35, stars: 0.3, exposure: 1.05 },
       night: { top: '#01030b', mid: '#08122e', bot: '#1a2a55', sun: 0xe6f0ff, sunI: 1.9, hemi: 0.4, fill: 1.1, fog: '#0d1532', glow: 0.9, stars: 1, exposure: 1.1 },
+      space: { top: '#030010', mid: '#1c0a45', bot: '#5a2a8a', sun: 0xdcd6ff, sunI: 1.8, hemi: 0.45, fill: 0.9, fog: '#241045', glow: 0.6, stars: 1, exposure: 1.1 },
     };
     const p = presets[w.time] || presets.day;
     skyMat.uniforms.top.value.set(p.top); skyMat.uniforms.mid.value.set(p.mid); skyMat.uniforms.bot.value.set(p.bot);
