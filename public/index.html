@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="SwipeBall: swipe to kick field goals past drones, blitzing rushers, moving uprights and laser grids.">
+<title>SwipeBall</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<canvas id="swipe"></canvas>
+
+<!-- In-game HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-left">
+      <div id="hudGroup" class="chip">ROOKIE CAMP</div>
+      <div id="hudKick" class="sub">KICK 1 / 5</div>
+    </div>
+    <div class="hud-center">
+      <div id="hudScore" class="score">0</div>
+      <div id="hudStreak" class="streak hidden">STREAK x1.0</div>
+    </div>
+    <div class="hud-right">
+      <div id="hudLives" class="lives"></div>
+      <button id="btnPause" class="icon-btn" aria-label="Pause">❚❚</button>
+    </div>
+  </div>
+  <div class="hud-info">
+    <div id="hudDist" class="dist">32 <span>YD</span></div>
+    <div id="hudTags" class="tags"></div>
+  </div>
+  <div id="windBox" class="wind">
+    <div class="wind-dial"><div id="windArrow" class="wind-arrow"></div></div>
+    <div class="wind-text"><b id="windMph">0</b><span>MPH</span><i id="windGust" class="hidden">GUSTS</i></div>
+  </div>
+  <div id="powerBox" class="power">
+    <div class="power-label">POWER</div>
+    <div class="power-bar"><div id="powerFill"></div></div>
+    <div id="powerVal" class="power-val">–</div>
+  </div>
+  <div id="rushBox" class="rush hidden">
+    <div id="rushLabel" class="rush-label">SET…</div>
+    <div class="rush-bar"><div id="rushFill"></div></div>
+  </div>
+  <div id="hint" class="hint">Swipe up through the ball</div>
+</div>
+
+<div id="callout" class="callout"></div>
+<div id="subcallout" class="subcallout"></div>
+<div id="popups"></div>
+<div id="flash" class="flash"></div>
+
+<!-- Title -->
+<div id="menu" class="screen">
+  <div class="logo">
+    <div class="logo-top">SWIPE<span>BALL</span></div>
+    <div class="logo-sub">PRO FIELD GOAL CHALLENGE</div>
+  </div>
+  <div class="menu-best" id="menuBest"></div>
+  <div class="menu-buttons">
+    <button id="btnPlay" class="btn primary">KICK OFF</button>
+    <button id="btnBoard" class="btn">LEADERBOARD</button>
+    <button id="btnHow" class="btn">HOW TO PLAY</button>
+  </div>
+  <div class="menu-foot">
+    <button id="btnSound" class="link-btn">🔊 Sound on</button>
+    <a class="link-btn" href="https://mikerosoftgames.pages.dev/#swipeball">← Return to MikeroSoft Games</a>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="how" class="screen hidden">
+  <div class="panel">
+    <h2>HOW TO PLAY</h2>
+    <ul class="how-list">
+      <li><b>Swipe up</b> through the ball to kick. <b>Faster</b> swipes kick farther.</li>
+      <li><b>Curve</b> your swipe to bend the kick. The ball follows the shape of your finger: bow the swipe right and it hooks back left.</li>
+      <li>Watch the <b>wind</b> dial and the flags on the uprights.</li>
+      <li>Each <b>group</b> has 5 kicks and adds a new challenge. Clear a group to earn a <b>bonus football</b>.</li>
+      <li>Miss and you lose a football and re-kick. Lose all of them and the game is over.</li>
+      <li>Center strikes, long kicks, streaks and bonus rings score big.</li>
+    </ul>
+    <button class="btn primary" data-close>GOT IT</button>
+  </div>
+</div>
+
+<!-- Leaderboard -->
+<div id="board" class="screen hidden">
+  <div class="panel">
+    <h2>GLOBAL LEADERBOARD</h2>
+    <div id="boardList" class="board-list"><div class="muted">Loading…</div></div>
+    <button class="btn primary" data-close>CLOSE</button>
+  </div>
+</div>
+
+<!-- Group intro -->
+<div id="groupCard" class="screen hidden">
+  <div class="card">
+    <div id="gcNum" class="gc-num">GROUP 1</div>
+    <div id="gcName" class="gc-name">ROOKIE CAMP</div>
+    <div id="gcIcon" class="gc-icon">🏈</div>
+    <div id="gcNew" class="gc-new">NEW CHALLENGE</div>
+    <div id="gcDesc" class="gc-desc"></div>
+    <div id="gcBonus" class="gc-bonus hidden">+1 BONUS FOOTBALL</div>
+    <button id="btnGroupGo" class="btn primary">LET'S GO</button>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="screen hidden">
+  <div class="panel">
+    <h2>TIMEOUT</h2>
+    <button id="btnResume" class="btn primary">RESUME</button>
+    <button id="btnSound2" class="btn">SOUND ON</button>
+    <button id="btnQuit" class="btn">QUIT TO MENU</button>
+  </div>
+</div>
+
+<!-- Game over -->
+<div id="over" class="screen hidden">
+  <div class="panel">
+    <h2>FINAL WHISTLE</h2>
+    <div class="over-score" id="overScore">0</div>
+    <div class="over-stats" id="overStats"></div>
+    <div id="overSubmit" class="over-submit">
+      <label for="nameInput">Enter your name for the global board</label>
+      <div class="row">
+        <input id="nameInput" maxlength="14" autocomplete="nickname" placeholder="YOUR NAME">
+        <button id="btnSubmit" class="btn primary small">SUBMIT</button>
+      </div>
+      <div id="submitMsg" class="muted"></div>
+    </div>
+    <button id="btnAgain" class="btn primary">PLAY AGAIN</button>
+    <button id="btnOverBoard" class="btn">LEADERBOARD</button>
+    <button id="btnOverMenu" class="btn">MENU</button>
+  </div>
+</div>
+
+<div id="loading" class="loading">LOADING STADIUM…</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
