@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { createWorld } from './world.js';
 import {
-  createBall, createTee, createPosts, createDrone, createPlayer, posePlayer, createRing, Particles, Trail,
+  createBall, createTee, createPosts, createDrone, createRing, Particles, Trail,
   CROSSBAR_Y, UPRIGHT_TOP, HALF_WIDTH, BALL_R,
 } from './entities.js';
 import { buildLevel, groupInfo, challengeMult, KICKS_PER_GROUP, GROUPS } from './levels.js';
 import * as SFX from './audio.js';
 import { createReferee, poseRef } from './referee.js';
+import { createPlayer, posePlayer } from './players.js';
 
 // ---------------------------------------------------------------- constants
 const G = 10.7;            // gravity, yd/s^2
@@ -53,7 +54,7 @@ for (let i = 0; i < 4; i++) { const d = createDrone(); d.group.visible = false; 
 
 const offense = [], defense = [];
 for (let i = 0; i < 7; i++) { const p = createPlayer(0xf2f2f2, 0xd8b24a, 0x13245e, [62, 75, 64, 55, 66, 71, 88][i]); scene.add(p.group); offense.push(p); }
-for (let i = 0; i < 9; i++) { const p = createPlayer(0xb3141f, 0xf2f2f2, 0xb3141f, null); scene.add(p.group); defense.push(p); }
+for (let i = 0; i < 9; i++) { const p = createPlayer(0xb3141f, 0xf2f2f2, 0xb3141f, [91, 97, 52, 99, 94, 55, 58, 90, 24][i]); scene.add(p.group); defense.push(p); }
 const refs = [createReferee({ skin: 0xc68d63, cap: 0xffffff, number: 51 }), createReferee({ skin: 0x8a5a3c, cap: 0x111111, number: 23 })];
 refs.forEach((r, i) => {
   r.group.position.set(i ? 6 : -6, 0, -1.5);
